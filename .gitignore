@@ -1,0 +1,98 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+pip-wheel-metadata/
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv/
+venv.bak/
+
+# Django and project-specific
+local_settings.py
+db.sqlite3
+*.sqlite3
+media/
+staticfiles/
+static/
+
+# Chroma DB
+chroma_db/
+
+# Pytest
+.pytest_cache/
+
+# Type checkers / caches
+.mypy_cache/
+__pypackages__/
+
+# Coverage
+htmlcov/
+.coverage
+coverage.xml
+
+# Logs
+*.log
+logs/
+pip-log.txt
+
+# Editor directories and files
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+
+# Environment files
+.env
+.env.*
+secrets.yml
+
+# Android & mobile build artifacts
+android/.gradle/
+android/local.properties
+android/.idea/
+
+# Web frontend
+web/node_modules/
+web/build/
+
+# Misc
+.ropeproject/
+.cache/
+__pycache__/
+

@@ -1,0 +1,301 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="row">
+  <div class="col-md-8">
+    <h3>{{ book.title|default:'(untitled)' }}</h3>
+    <div class="viewer-controls mb-2">
+      <button id="prev" class="btn btn-secondary btn-sm">Previous</button>
+      <span class="mx-2">Page <span id="page_num">1</span> / <span id="page_count">?</span></span>
+      <button id="next" class="btn btn-secondary btn-sm">Next</button>
+    </div>
+    <canvas id="pdf-render" class="pdf-canvas border"></canvas>
+  </div>
+  <div class="col-md-4">
+    <div class="chat-box p-3 shadow-sm rounded">
+      <div class="d-flex align-items-center mb-2">
+        <h5 class="mb-0 me-auto">Book Chat</h5>
+        <small class="text-muted">Live</small>
+      </div>
+      <div id="messages" class="messages mb-2" style="min-height:200px;"></div>
+      <div id="typing-indicator" class="text-muted small mb-2" style="display:none">Assistant is typing<span id="dotdot">...</span></div>
+      <div id="sources" class="mt-2"></div>
+      <div class="chat-input mt-2">
+        <textarea id="message-input" class="form-control" rows="2" placeholder="Ask about the current page..." style="margin-bottom: 0;"></textarea>
+        <button id="send-btn" title="Send message (Enter)">📤</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Use a UMD build of pdf.js (cdnjs) so it works in non-module pages -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+<script>
+const url = "{{ book.file.url }}";
+const pdfjsLib = window['pdfjsLib'];
+if (!pdfjsLib) {
+  // pdf.js failed to load (could be blocked, 404, or loaded as ESM by mistake)
+  console.error('pdf.js library did not load.');
+  (function(){
+    function showViewerError(msg){
+      const container = document.querySelector('.col-md-8');
+      let el = document.getElementById('pdf-error');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'pdf-error';
+        el.className = 'alert alert-danger mt-2';
+        container.appendChild(el);
+      }
+      el.textContent = 'PDF viewer failed to load: ' + msg;
+    }
+    showViewerError('pdf.js library did not load. Check network for the script URL and use a UMD build (not ESM).');
+  })();
+} else {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+}
+
+// Add a manual download link so users can open the PDF directly if rendering fails
+const controls = document.querySelector('.viewer-controls');
+if (controls) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.textContent = 'Download PDF';
+  a.className = 'btn btn-outline-secondary btn-sm ms-2';
+  a.target = '_blank';
+  controls.appendChild(a);
+}
+
+// Normalize URL to absolute (helps when running from different host/path)
+function absoluteUrl(u) {
+  try {
+    const parsed = new URL(u, window.location.href);
+    return parsed.href;
+  } catch (e) {
+    return u;
+  }
+}
+
+const docUrl = absoluteUrl(url);
+
+function showViewerError(msg) {
+  document.getElementById('page_count').textContent = 'error';
+  const canvas = document.getElementById('pdf-render');
+  canvas.style.display = 'none';
+  const container = document.querySelector('.col-md-8');
+  let el = document.getElementById('pdf-error');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pdf-error';
+    el.className = 'alert alert-danger mt-2';
+    container.appendChild(el);
+  }
+  el.textContent = 'Could not load PDF: ' + msg + '. Check browser console for details.';
+}
+
+let pdfDoc = null, pageNum = 1, pageRendering = false, pageNumPending = null;
+const scale = 1.4;
+const canvas = document.getElementById('pdf-render');
+const ctx = canvas.getContext('2d');
+const bookId = '{{ book.pk }}';
+
+// Cookie utilities
+function setCookie(name, value, days = 365) {
+  const date = new Date();
+  date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
+  const expires = "expires=" + date.toUTCString();
+  document.cookie = `book_page_${bookId}=${value};${expires};path=/`;
+}
+
+function getCookie(name) {
+  const nameEQ = `book_page_${bookId}=`;
+  const cookies = document.cookie.split(';');
+  for (let c of cookies) {
+    c = c.trim();
+    if (c.indexOf(nameEQ) === 0) {
+      return parseInt(c.substring(nameEQ.length));
+    }
+  }
+  return null;
+}
+
+function renderPage(num) {
+  pageRendering = true;
+  pdfDoc.getPage(num).then(function(page) {
+    var viewport = page.getViewport({scale: scale});
+    canvas.height = viewport.height;
+    canvas.width = viewport.width;
+    var renderContext = {canvasContext: ctx, viewport: viewport};
+    var renderTask = page.render(renderContext);
+    renderTask.promise.then(function () {
+      pageRendering = false;
+      document.getElementById('page_num').textContent = num;
+      // Save current page to cookie
+      setCookie(`book_page_${bookId}`, num);
+      if (pageNumPending !== null) {
+        renderPage(pageNumPending);
+        pageNumPending = null;
+      }
+    });
+  });
+}
+
+function queueRenderPage(num) {
+  if (pageRendering) {
+    pageNumPending = num;
+  } else {
+    renderPage(num);
+  }
+}
+
+function onPrevPage() {
+  if (pageNum <= 1) return;
+  pageNum--;
+  queueRenderPage(pageNum);
+}
+
+function onNextPage() {
+  if (pageNum >= pdfDoc.numPages) return;
+  pageNum++;
+  queueRenderPage(pageNum);
+}
+
+document.getElementById('prev').addEventListener('click', onPrevPage);
+document.getElementById('next').addEventListener('click', onNextPage);
+
+// First check the PDF is accessible (helps identify 404/permission issues)
+fetch(docUrl, { method: 'HEAD' }).then(resp => {
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return pdfjsLib.getDocument(docUrl).promise;
+}).then(function(pdfDoc_) {
+  pdfDoc = pdfDoc_;
+  document.getElementById('page_count').textContent = pdfDoc.numPages;
+  // Restore last visited page from cookie, or start at page 1
+  const lastPage = getCookie(`book_page_${bookId}`);
+  if (lastPage && lastPage > 0 && lastPage <= pdfDoc.numPages) {
+    pageNum = lastPage;
+  }
+  renderPage(pageNum);
+  // Load chat messages once when PDF loads
+  loadMessages();
+}).catch(function(err) {
+  console.error('pdf load error', err);
+  showViewerError(err.message || String(err));
+});
+
+// Chat logic: load messages for current page and post new ones
+function csrfSafeMethod(method) {return (/^(GET|HEAD|OPTIONS|TRACE)$/.test(method));}
+function getCSRF() {
+  return document.querySelector('[name=csrfmiddlewaretoken]')?.value || window.csrfToken || '';
+}
+
+async function loadMessages() {
+  const res = await fetch(`/books/{{ book.pk }}/messages/`);
+  const data = await res.json();
+  const container = document.getElementById('messages');
+  container.innerHTML = '';
+  data.messages.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'message mb-2 p-2';
+    // Assume all loaded messages are user messages (they're from the message post API)
+    div.classList.add('user-message');
+    const text = document.createElement('div');
+    text.className = 'message-text';
+    text.textContent = m.text;
+    const meta = document.createElement('div');
+    meta.className = 'message-meta text-muted small mt-1';
+    meta.textContent = new Date(m.created_at).toLocaleString();
+    div.appendChild(text);
+    div.appendChild(meta);
+    container.appendChild(div);
+  })
+  // auto-scroll
+  container.scrollTop = container.scrollHeight;
+}
+// Render a message bubble
+function renderMessage(role, text) {
+  const container = document.getElementById('messages');
+  const div = document.createElement('div');
+  div.className = 'message mb-2 p-2';
+  if (role === 'assistant') div.classList.add('assistant-message');
+  if (role === 'user') div.classList.add('user-message');
+  const textEl = document.createElement('div');
+  textEl.className = 'message-text';
+  textEl.textContent = text;
+  const meta = document.createElement('div');
+  meta.className = 'message-meta text-muted small mt-1';
+  meta.textContent = new Date().toLocaleString();
+  div.appendChild(textEl);
+  div.appendChild(meta);
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+  return textEl;
+}
+
+function showTyping(show) {
+  document.getElementById('typing-indicator').style.display = show ? 'block' : 'none';
+}
+
+async function sendChat() {
+  const textEl = document.getElementById('message-input');
+  const text = textEl.value.trim();
+  if (!text) return;
+  const sendBtn = document.getElementById('send-btn');
+  sendBtn.disabled = true;
+  // optimistic user bubble
+  renderMessage('user', text);
+  textEl.value = '';
+  showTyping(true);
+
+  const payload = {text: text, page: pageNum};
+  try {
+    const res = await fetch(`/books/{{ book.pk }}/chat/answer/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCSRF(),
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('Chat call failed');
+    const data = await res.json();
+
+    // sources are no longer displayed in the UI per requirement
+    // but keeping the response parsing for potential debug use
+
+    // show assistant text with typing animation
+    const assistantText = data.answer || '';
+    const textNode = renderMessage('assistant', '');
+    // reveal characters progressively
+    let i = 0;
+    const speed = 10; // ms per char (faster for short answers)
+    const timer = setInterval(() => {
+      i += 1;
+      textNode.textContent = assistantText.slice(0, i);
+      if (i >= assistantText.length) {
+        clearInterval(timer);
+        // refresh persisted messages list (optional)
+        loadMessages();
+      }
+    }, speed);
+
+  } catch (err) {
+    alert('Failed to get answer from chat API');
+  } finally {
+    showTyping(false);
+    document.getElementById('send-btn').disabled = false;
+  }
+}
+
+document.getElementById('send-btn').addEventListener('click', sendChat);
+// Enter to send, Shift+Enter for new line
+document.getElementById('message-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendChat();
+  }
+});
+
+</script>
+
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="row">
+  <div class="col-md-8">
+    <h2>Your Books</h2>
+    <ul class="list-group">
+      {% for book in books %}
+      <li class="list-group-item d-flex justify-content-between align-items-center">
+        <div>
+          <strong>{{ book.title|default:"(untitled)" }}</strong>
+          <div class="text-muted">Uploaded: {{ book.uploaded_at }}</div>
+          <div class="small">
+            {% if book.embeddings_indexing %}
+              <span class="text-warning">Indexing...</span>
+            {% elif book.embeddings_indexed_at %}
+              <span class="text-success">Indexed: {{ book.embeddings_indexed_at }}</span>
+            {% else %}
+              <span class="text-muted">Not indexed</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="btn-group">
+          <a class="btn btn-primary btn-sm" href="{% url 'books:detail' book.pk %}">Open</a>
+          <form method="post" action="{% url 'books:delete' book.pk %}" style="display:inline;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+          </form>
+        </div>
+      </li>
+      {% empty %}
+      <li class="list-group-item">No books yet. Upload one below.</li>
+      {% endfor %}
+    </ul>
+  </div>
+  <div class="col-md-4">
+    <h2>Upload PDF</h2>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="btn btn-success" type="submit">Upload</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

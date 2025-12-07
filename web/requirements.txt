@@ -1,0 +1,9 @@
+Django>=4.2
+pytz
+sqlparse
+PyPDF2>=3.0
+chromadb>=0.3.29
+sentence-transformers>=2.2.2
+torch>=1.13.0
+google-generativeai>=0.3.0
+python-dotenv>=1.0.0
